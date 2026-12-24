@@ -9,7 +9,9 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "build": "expo run:android --variant release"
+    "build": "expo run:android --variant release",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "bench:mesh": "node tests/mesh/benchmark.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "~6.1.2",

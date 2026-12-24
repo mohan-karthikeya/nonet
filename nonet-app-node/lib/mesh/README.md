@@ -1,0 +1,68 @@
+# Mesh protocol
+
+Carries signed payments between phones over Bluetooth advertisements, with no
+pairing and no internet. Written for this fork; it is designed to replace the
+original NONET encoding in `utils/bleUtils.ts`.
+
+**Status:** tested in simulation. It is not connected to the app yet and has not
+been run on real phones.
+
+## Results
+
+For the same signed payment (`npm run bench:mesh`):
+
+| | Original NONET | This protocol |
+|---|---|---|
+| Payment size | 558 bytes (JSON) | 178 bytes (binary) |
+| Bluetooth packets | 93 | 13 |
+| One-hop delivery, no loss | 37.2 s | 5.2 s |
+| One-hop delivery, 50% loss | 277.0 s | 24.4 s |
+
+The packet counts are exact. The times come from a simple model: one packet
+every 400 ms, lost at random. Real phones will differ.
+
+## What it fixes
+
+| Problem in the original | Solution |
+|---|---|
+| 256 possible message IDs, so messages can get mixed up | 4-byte ID made from a hash of the content |
+| Damaged or mixed messages go unnoticed | The content must match the ID, or it is dropped |
+| Messages are relayed forever | Expiry time and hop limit |
+| Payments sent as JSON | Fixed binary layout |
+| 6 bytes of data per packet | 15 bytes, by using a 16-bit service UUID |
+| No limit on stored messages | Fixed memory limits |
+
+## Packet layout
+
+A Bluetooth advertisement holds 31 bytes. The library adds 4 bytes around our
+data and also needs a service UUID: 18 bytes for a 128-bit one, but only 4 for a
+16-bit one. That leaves 23 bytes per packet.
+
+| Bytes | Field |
+|---|---|
+| 0 | Version (4 bits), message kind (4 bits) |
+| 1-4 | Message ID |
+| 5 | Packet index |
+| 6 | Total packets |
+| 7 | Hops left |
+| 8-22 | Data |
+
+## Known limits
+
+- **Receipts are not signed.** A nearby phone can fake one, so the app must check
+  the blockchain before showing a payment as confirmed.
+- **Payments are signed, not encrypted.** Nearby phones can read them.
+- **Jamming is possible.** A hostile phone can send bad packets using a real ID
+  and delay delivery. It cannot change a payment, because the signature would fail.
+- **Expiry relies on each phone's clock** being roughly right.
+- **The 16-bit UUID must be checked on real Android phones.** Without it, only
+  9 bytes fit and this layout will not work.
+
+## Commands
+
+Needs Node 22.18 or newer. Run from `nonet-app-node`:
+
+```bash
+npm test
+npm run bench:mesh
+```
