@@ -96,8 +96,8 @@ const generateRealWallet = (): {
   // --- 1. Setup ---
 
   // For testing, let's use a known private key that has tokens
-  const KNOWN_PRIVATE_KEY =
-    "0xa5d69bd2a06efa55f9ca05b121cd0d617e48fdb83940727695812f3de7d70bc3"; // Your test wallet
+  const KNOWN_PRIVATE_KEY = process.env.SENDER_PRIVATE_KEY ?? "";
+  if (!KNOWN_PRIVATE_KEY) throw new Error("Set SENDER_PRIVATE_KEY to a testnet wallet key");
   const wallet = new ethers.Wallet(KNOWN_PRIVATE_KEY);
   const fromAddress = wallet.address;
 

@@ -12,8 +12,8 @@ const CHAIN_ID = 11155111; // Sepolia
 
 // WARNING: Hardcoding private keys is extremely insecure for real applications.
 // This is for demonstration purposes only. Use environment variables in production.
-const RELAYER_PRIVATE_KEY =
-  "0xa5d69bd2a06efa55f9ca05b121cd0d617e48fdb83940727695812f3de7d70bc3";
+const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY ?? "";
+if (!RELAYER_PRIVATE_KEY) throw new Error("Set RELAYER_PRIVATE_KEY to a testnet wallet key");
 
 const contractABI = [
   {

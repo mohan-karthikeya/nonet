@@ -2,8 +2,9 @@
 export const CONTRACT_CONFIG = {
   RPC_URL: "https://testnet.evm.nodes.onflow.org",
   CONTRACT_ADDRESS: "0xc7a5Fd47Bc5725600E03124263056C897fb96b6c",
-  RELAYER_PRIVATE_KEY:
-    "0xa5d69bd2a06efa55f9ca05b121cd0d617e48fdb83940727695812f3de7d70bc3",
+  // Testnet-only relayer wallet, set in .env. EXPO_PUBLIC_ values are bundled into
+  // the app, so never use a wallet that holds real funds.
+  RELAYER_PRIVATE_KEY: process.env.EXPO_PUBLIC_RELAYER_PRIVATE_KEY ?? "",
 };
 
 // Contract ABI for transferWithAuthorization function

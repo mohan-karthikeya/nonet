@@ -40,8 +40,8 @@ const signedTxData = {
 // Hellloooo pettiboy here
 // i know private key hardcode nahi karni chahiye par ispe kuch nahi hai
 // thank you for your consideration :)))
-const RELAYER_PRIVATE_KEY =
-  "0xa5d69bd2a06efa55f9ca05b121cd0d617e48fdb83940727695812f3de7d70bc3";
+const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY ?? "";
+if (!RELAYER_PRIVATE_KEY) throw new Error("Set RELAYER_PRIVATE_KEY to a testnet wallet key");
 
 (async () => {
   try {
