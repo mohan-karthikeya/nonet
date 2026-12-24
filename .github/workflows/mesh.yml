@@ -1,0 +1,55 @@
+name: Mesh protocol
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: nonet-app-node
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: nonet-app-node/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - run: npm run bench:mesh
+
+  phone-test-apk:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_MESH_TEST: "1"
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: nonet-app-node/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+        working-directory: nonet-app-node/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesh-test-apk
+          path: nonet-app-node/android/app/build/outputs/apk/release/*.apk
+          retention-days: 14

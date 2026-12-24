@@ -66,3 +66,14 @@ Needs Node 22.18 or newer. Run from `nonet-app-node`:
 npm test
 npm run bench:mesh
 ```
+
+## Testing on two phones
+
+`mesh-test/` is a separate app that sends 10 payments from one phone to another
+and measures the time until each receipt returns. It uses a throwaway wallet and
+never contacts a blockchain. GitHub Actions builds it as `mesh-test-apk`.
+
+1. Install the APK on two Android phones, then turn on Bluetooth and Location.
+2. Open it on both, allow the permissions, and keep both screens on.
+3. Tap **Start 10 payments** on one phone only.
+4. Repeat at 200 ms and 100 ms per packet, then tap **Share results**.
