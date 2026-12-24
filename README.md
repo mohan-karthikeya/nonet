@@ -1,5 +1,15 @@
 # 🌐 NONET - Decentralized Mesh Network for Offline Blockchain Transactions
 
+> **This is a modified fork of [NONET](https://github.com/team-somehow/nonet), built by [team-somehow](https://github.com/team-somehow).** The idea, app, contracts and protocol are their work.
+>
+> **Changes in this fork** by [Mohan Karthikeya](https://github.com/mohan-karthikeya) ([full diff](https://github.com/team-somehow/nonet/compare/main...mohan-karthikeya:nonet:main)):
+> - Bluetooth broadcasts wait for each packet to finish, and online nodes now relay confirmations
+> - Decimal token amounts work, and the sender tracks its broadcast by ID
+> - Android Bluetooth and camera permission handling corrected
+> - Wallet and address code uses `ethers`
+> - All 11 TypeScript errors fixed
+> - Hardcoded test wallet key replaced with environment variables (see the `.env.example` files)
+
 > **Revolutionary application enabling cryptocurrency transactions through Bluetooth Low Energy mesh networking - no internet required!**
 
 [![React Native](https://img.shields.io/badge/React%20Native-0.81.4-blue.svg)](https://reactnative.dev/)
