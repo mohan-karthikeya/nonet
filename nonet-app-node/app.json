@@ -28,6 +28,7 @@
     },
     "plugins": [
       "./plugins/withBlePermissions",
+      "./plugins/withBleAdvertiserSdk",
       "expo-router",
       [
         "expo-camera",
