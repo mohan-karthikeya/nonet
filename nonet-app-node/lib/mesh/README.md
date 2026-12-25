@@ -4,8 +4,8 @@ Carries signed payments between phones over Bluetooth advertisements, with no
 pairing and no internet. Written for this fork; it is designed to replace the
 original NONET encoding in `utils/bleUtils.ts`.
 
-**Status:** tested in simulation. It is not connected to the app yet and has not
-been run on real phones.
+**Status:** works between two real Android phones and in simulation. It is not
+connected to the main app yet.
 
 ## Results
 
@@ -20,6 +20,21 @@ For the same signed payment (`npm run bench:mesh`):
 
 The packet counts are exact. The times come from a simple model: one packet
 every 400 ms, lost at random. Real phones will differ.
+
+### On real phones
+
+Two Android phones, 25 December 2026. Each time covers the full round trip: the
+payment out, the signature check, and a receipt back.
+
+| Time per packet | Answered | Median | Fastest | Slowest |
+|---|---|---|---|---|
+| 400 ms | 10 of 10 | 10.5 s | 5.7 s | 86.3 s |
+| 200 ms | 10 of 10 | 8.2 s | 5.1 s | 13.7 s |
+| 100 ms | 10 of 10 | 9.8 s | 7.4 s | 18.3 s |
+
+All 30 signatures were valid. With 10 payments per setting, the differences are
+only a guide. The 86.3 s time was the first payment of the first run and is
+unexplained. The original protocol has not been timed on these phones.
 
 ## What it fixes
 
@@ -55,8 +70,9 @@ data and also needs a service UUID: 18 bytes for a 128-bit one, but only 4 for a
 - **Jamming is possible.** A hostile phone can send bad packets using a real ID
   and delay delivery. It cannot change a payment, because the signature would fail.
 - **Expiry relies on each phone's clock** being roughly right.
-- **The 16-bit UUID must be checked on real Android phones.** Without it, only
-  9 bytes fit and this layout will not work.
+- **Android only.** iPhones cannot broadcast this kind of data.
+- **The 16-bit UUID is not registered to this project.** It works on the two
+  phones tested, but needs replacing before a real release.
 
 ## Commands
 

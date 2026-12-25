@@ -38,6 +38,12 @@ const hashOf = (p: Omit<Payment, 'signature'>) =>
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+  return (sorted[Math.ceil(middle) - 1] + sorted[Math.floor(middle)]) / 2;
+};
+
 export default function MeshTestApp() {
   const [log, setLog] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
@@ -157,11 +163,10 @@ export default function MeshTestApp() {
         if (time !== null) times.push(time);
         write(`${round}/${ROUNDS}: ${time === null ? 'no answer in 60 s' : seconds(time)}`);
       }
-      times.sort((a, b) => a - b);
-      const middle = times.length
-        ? `median ${seconds(times[Math.floor((times.length - 1) / 2)])}, slowest ${seconds(times[times.length - 1])}`
+      const summary = times.length
+        ? `median ${seconds(median(times))}, slowest ${seconds(Math.max(...times))}`
         : 'no times';
-      write(`RESULT at ${usedSlot} ms: ${times.length}/${ROUNDS} answered, ${middle}`);
+      write(`RESULT at ${usedSlot} ms: ${times.length}/${ROUNDS} answered, ${summary}`);
     } catch (error) {
       write(`Error: ${String(error)}`);
     }
