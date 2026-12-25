@@ -27,11 +27,21 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run bench:mesh
 
-  phone-test-apk:
+  # No fee wallet key is set, so these builds relay payments but never submit them.
+  # Never add one here: anyone could extract it from the APK.
+  apk:
     needs: test
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: nonet-app-apk
+            mesh-test: "0"
+          - name: mesh-test-apk
+            mesh-test: "1"
     env:
-      EXPO_PUBLIC_MESH_TEST: "1"
+      EXPO_PUBLIC_MESH_TEST: ${{ matrix.mesh-test }}
       EXPO_NO_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +60,6 @@ jobs:
         working-directory: nonet-app-node/android
       - uses: actions/upload-artifact@v4
         with:
-          name: mesh-test-apk
+          name: ${{ matrix.name }}
           path: nonet-app-node/android/app/build/outputs/apk/release/*.apk
           retention-days: 14
