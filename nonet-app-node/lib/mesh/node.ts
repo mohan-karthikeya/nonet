@@ -8,7 +8,7 @@
 
 import { decodeFrame } from './frame.ts';
 import type { MessageKind } from './frame.ts';
-import { createMessage, fromParts, toFrames } from './message.ts';
+import { createMessage, frameCount, fromParts, toFrames } from './message.ts';
 import type { MeshMessage } from './message.ts';
 
 export const DEFAULT_HOPS = 4;
@@ -35,6 +35,14 @@ interface Stored {
   /** Empty when we should not broadcast this message. */
   frames: Uint8Array[];
   nextFrame: number;
+}
+
+export interface MeshActivity {
+  id: string;
+  kind: MessageKind;
+  received: number;
+  total: number;
+  broadcasting: boolean;
 }
 
 export class MeshNode {
@@ -141,6 +149,29 @@ export class MeshNode {
     if (!entry) return;
     entry.frames = [];
     entry.heardHops = null;
+  }
+
+  /** Everything this phone is holding, for display. */
+  list(): MeshActivity[] {
+    return [
+      ...[...this.partials].map(([id, partial]) => ({
+        id,
+        kind: partial.kind,
+        received: partial.received,
+        total: partial.parts.length,
+        broadcasting: false,
+      })),
+      ...[...this.stored.values()].map(({ message, frames }) => {
+        const total = frameCount(message);
+        return {
+          id: message.id,
+          kind: message.kind,
+          received: total,
+          total,
+          broadcasting: frames.length > 0,
+        };
+      }),
+    ].sort((a, b) => a.id.localeCompare(b.id));
   }
 
   /** How much of an incoming message has arrived, for progress bars. */

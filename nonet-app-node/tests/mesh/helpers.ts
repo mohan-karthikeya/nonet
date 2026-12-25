@@ -1,5 +1,6 @@
-import { Wallet, getBytes, solidityPackedKeccak256 } from 'ethers';
+import { Wallet, solidityPackedKeccak256 } from 'ethers';
 import type { Payment } from '../../lib/mesh/index.ts';
+import { paymentHash } from '../../lib/payments/sign.ts';
 
 export const NOW = 1_800_000_000;
 
@@ -12,16 +13,6 @@ export function seededRandom(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Hashes a payment the same way as the EIPThreeDoubleZeroNine contract. */
-export function paymentHash(p: Omit<Payment, 'signature'>): Uint8Array {
-  return getBytes(
-    solidityPackedKeccak256(
-      ['address', 'address', 'uint256', 'uint256', 'uint256', 'bytes32', 'address', 'uint256'],
-      [p.from, p.to, p.value, p.validAfter, p.validBefore, p.nonce, p.contractAddress, p.chainId]
-    )
-  );
 }
 
 /** A signed payment from a throwaway key that exists only in these tests. */

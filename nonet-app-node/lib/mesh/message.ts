@@ -48,12 +48,16 @@ export function createMessage(
   return { id: messageId(kind, toBody(expiresAt, payload)), kind, expiresAt, payload };
 }
 
+export function frameCount(message: MeshMessage): number {
+  return Math.ceil((EXPIRY_BYTES + message.payload.length) / DATA_BYTES);
+}
+
 export function toFrames(message: MeshMessage, hopsLeft: number): Uint8Array[] {
   if (!Number.isInteger(hopsLeft) || hopsLeft < 0 || hopsLeft > MAX_HOPS) {
     throw new Error('Invalid hop limit');
   }
   const body = toBody(message.expiresAt, message.payload);
-  const total = Math.ceil(body.length / DATA_BYTES);
+  const total = frameCount(message);
   return Array.from({ length: total }, (_, index) =>
     encodeFrame({
       kind: message.kind,

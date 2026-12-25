@@ -16,6 +16,8 @@ const COMPANY_ID = 0xffff;
  * It is not registered to this project, so replace it before any real release.
  */
 const SERVICE_UUID = '0000fff1-0000-1000-8000-00805f9b34fb';
+/** The best of the three speeds measured on real phones. See README.md. */
+export const DEFAULT_SLOT_MS = 200;
 /** The native library sometimes never answers, so do not wait forever. */
 const NATIVE_TIMEOUT_MS = 2000;
 
@@ -23,6 +25,8 @@ export interface RadioEvents {
   onFrame?: (frame: Uint8Array) => void;
   onMessage: (message: MeshMessage) => void;
   onError: (error: string) => void;
+  /** Bluetooth is working again after an error. */
+  onRecovered?: () => void;
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -42,7 +46,7 @@ function withTimeout<T>(work: Promise<T>, name: string): Promise<T> {
 export function startRadio(
   node: MeshNode,
   events: RadioEvents,
-  getSlotMs: () => number
+  getSlotMs: () => number = () => DEFAULT_SLOT_MS
 ): () => void {
   let running = true;
   const advertiser = BleAdvertiser as any;
@@ -51,9 +55,10 @@ export function startRadio(
 
   const state = manager.onStateChange((bluetooth) => {
     if (bluetooth !== 'PoweredOn') {
-      events.onError(`Bluetooth is ${bluetooth}`);
+      events.onError(bluetooth === 'PoweredOff' ? 'Bluetooth is off' : `Bluetooth: ${bluetooth}`);
       return;
     }
+    events.onRecovered?.();
     manager.startDeviceScan(
       null,
       { allowDuplicates: true, scanMode: ScanMode.LowLatency },
@@ -73,6 +78,7 @@ export function startRadio(
 
   const broadcastLoop = async () => {
     let broadcasting = false;
+    let failed = false;
     while (running) {
       try {
         const frame = node.nextFrame(nowSeconds());
@@ -92,8 +98,11 @@ export function startRadio(
             }),
             'Starting a broadcast'
           );
+          if (failed) events.onRecovered?.();
+          failed = false;
         }
       } catch (error) {
+        failed = true;
         events.onError(`Broadcast: ${describe(error)}`);
       }
       await wait(getSlotMs());

@@ -10,7 +10,7 @@
 import 'react-native-get-random-values';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
-import { getBytes, hexlify, randomBytes, solidityPackedKeccak256, verifyMessage, Wallet } from 'ethers';
+import { hexlify, randomBytes, Wallet } from 'ethers';
 import {
   MeshNode,
   MessageKind,
@@ -19,22 +19,15 @@ import {
   encodePayment,
   encodeReceipt,
 } from '../lib/mesh';
-import type { MeshMessage, Payment } from '../lib/mesh';
+import type { MeshMessage } from '../lib/mesh';
 import { startRadio } from '../lib/mesh/radio';
+import { isSignedBySender, paymentHash } from '../lib/payments/sign';
 import { requestBluetoothPermissions } from '../utils/permissions';
 
 const ROUNDS = 10;
 const ROUND_TIMEOUT_MS = 60_000;
 const LIFETIME_SECONDS = 600;
 const SLOTS = [400, 200, 100];
-
-const hashOf = (p: Omit<Payment, 'signature'>) =>
-  getBytes(
-    solidityPackedKeccak256(
-      ['address', 'address', 'uint256', 'uint256', 'uint256', 'bytes32', 'address', 'uint256'],
-      [p.from, p.to, p.value, p.validAfter, p.validBefore, p.nonce, p.contractAddress, p.chainId]
-    )
-  );
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
@@ -69,7 +62,7 @@ export default function MeshTestApp() {
       try {
         if (message.kind === MessageKind.Payment) {
           const payment = decodePayment(message.payload);
-          const valid = verifyMessage(hashOf(payment), payment.signature) === payment.from;
+          const valid = isSignedBySender(payment);
           write(`Received ${message.id}: signature ${valid ? 'valid' : 'INVALID'}`);
           if (!valid) return;
           // Only the newest receipt matters in this test.
@@ -127,7 +120,7 @@ export default function MeshTestApp() {
       validBefore: now + LIFETIME_SECONDS,
       nonce: hexlify(randomBytes(32)),
     };
-    const signature = await wallet.signMessage(hashOf(unsigned));
+    const signature = await wallet.signMessage(paymentHash(unsigned));
     const started = Date.now();
     const { id } = node.send(
       MessageKind.Payment,

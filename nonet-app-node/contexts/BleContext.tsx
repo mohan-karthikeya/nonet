@@ -1,604 +1,136 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  ReactNode,
-} from "react";
-import { Platform } from "react-native";
-import { BleManager } from "react-native-ble-plx";
-import BleAdvertiser from "react-native-ble-advertiser";
-import { useNetInfo } from "@react-native-community/netinfo";
-import {
-  MessageState,
-  broadcastOverBle,
-  stopBleBroadcast,
-  encodeMessageToChunks,
-  decodeSingleChunk,
-  listenOverBle,
-} from "../utils/bleUtils";
-import { ethers } from "ethers";
-import {
-  CONTRACT_CONFIG,
-  CONTRACT_ABI,
-  TransactionPayload,
-} from "../constants/contracts";
-import { requestBluetoothPermissions } from "../utils/permissions";
+import { useNetInfo } from '@react-native-community/netinfo';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
+import { CONTRACT_CONFIG } from '@/constants/contracts';
+import { MeshNode } from '@/lib/mesh';
+import type { MeshActivity, Payment } from '@/lib/mesh';
+import { startRadio } from '@/lib/mesh/radio';
+import { createFlowChain } from '@/lib/payments/flow';
+import { PaymentService } from '@/lib/payments/service';
+import type { SentPayment } from '@/lib/payments/service';
+import { requestBluetoothPermissions } from '@/utils/permissions';
 
-// --- Real Blockchain Transaction Submission ---
-const submitTransactionToBlockchain = async (
-  originalMessage: string
-): Promise<string> => {
-  try {
-    console.log("🌐 Gateway device processing transaction payload...");
-
-    // Parse the transaction payload
-    let transactionPayload: TransactionPayload;
-    try {
-      transactionPayload = JSON.parse(originalMessage);
-    } catch (parseError) {
-      console.error("❌ Failed to parse transaction payload:", parseError);
-      return JSON.stringify({
-        success: false,
-        error: "Invalid transaction payload format",
-        timestamp: Date.now(),
-      });
-    }
-
-    // Validate payload structure
-    if (
-      transactionPayload.type !== "TRANSFER_WITH_AUTHORIZATION" ||
-      !transactionPayload.parameters ||
-      !transactionPayload.contractAddress
-    ) {
-      console.error(
-        "❌ Invalid transaction payload structure:",
-        transactionPayload
-      );
-      return JSON.stringify({
-        success: false,
-        error: "Invalid transaction payload structure",
-        timestamp: Date.now(),
-      });
-    }
-
-    const { parameters, contractAddress } = transactionPayload;
-
-    console.log("📝 Processing transferWithAuthorization:", {
-      from: parameters.from,
-      to: parameters.to,
-      value: parameters.value,
-      contractAddress,
-    });
-
-    // Set up the provider and relayer wallet (exactly like simpleSubmitTxnOnChain.ts)
-    const provider = new ethers.JsonRpcProvider(CONTRACT_CONFIG.RPC_URL);
-    const relayerWallet = new ethers.Wallet(
-      CONTRACT_CONFIG.RELAYER_PRIVATE_KEY,
-      provider
-    );
-
-    console.log(`🔗 Relayer Address: ${relayerWallet.address}`);
-
-    // Check relayer balance
-    const balance = await provider.getBalance(relayerWallet.address);
-    console.log(
-      `💰 Relayer Balance: ${ethers.formatEther(balance)} native tokens`
-    );
-
-    if (balance === BigInt(0)) {
-      console.warn(
-        "⚠️ Warning: Relayer wallet has no tokens. Transaction will likely fail."
-      );
-      return JSON.stringify({
-        success: false,
-        error: "Relayer wallet has insufficient balance",
-        timestamp: Date.now(),
-      });
-    }
-
-    // Create contract instance
-    const tokenContract = new ethers.Contract(
-      contractAddress,
-      CONTRACT_ABI,
-      relayerWallet
-    );
-
-    console.log("📡 Submitting transaction to Flow EVM testnet...");
-    console.log("--- Transaction Parameters ---");
-    console.log("from:", parameters.from);
-    console.log("to:", parameters.to);
-    console.log("value:", parameters.value);
-    console.log("validAfter:", parameters.validAfter);
-    console.log("validBefore:", parameters.validBefore);
-    console.log("nonce:", parameters.nonce);
-    console.log("signature:", parameters.signature);
-    console.log("signature length:", parameters.signature.length);
-
-    // Call the contract function with the signed data (exactly like simpleSubmitTxnOnChain.ts)
-    const tx = await tokenContract.transferWithAuthorization(
-      parameters.from,
-      parameters.to,
-      parameters.value,
-      parameters.validAfter,
-      parameters.validBefore,
-      parameters.nonce,
-      parameters.signature
-    );
-
-    console.log(`⏳ Transaction sent! Waiting for confirmation...`);
-    console.log(`Transaction Hash: ${tx.hash}`);
-
-    // Wait for the transaction to be mined
-    const receipt = await tx.wait();
-
-    console.log("✅ Transaction confirmed!");
-    console.log(`Block Number: ${receipt.blockNumber}`);
-    console.log(`Gas Used: ${receipt.gasUsed.toString()}`);
-    console.log(
-      `Flow EVM Explorer: https://evm-testnet.flowscan.io/tx/${tx.hash}`
-    );
-
-    // Return success response
-    return JSON.stringify({
-      success: true,
-      transactionHash: tx.hash,
-      explorerUrl: `https://evm-testnet.flowscan.io/tx/${tx.hash}`,
-    });
-  } catch (error: any) {
-    console.error("❌ Blockchain transaction submission failed:", error);
-
-    // Extract meaningful error message
-    let errorMessage = "Unknown blockchain error";
-    if (error.message) {
-      errorMessage = error.message;
-    } else if (error.reason) {
-      errorMessage = error.reason;
-    } else if (error.code) {
-      errorMessage = `Error code: ${error.code}`;
-    }
-
-    console.log(errorMessage);
-
-    return JSON.stringify({
-      success: false,
-    });
-  }
-};
+const REFRESH_MS = 5000;
 
 interface BleContextType {
-  // State
-  isBroadcasting: boolean;
   hasInternet: boolean;
-  masterState: Map<number, MessageState>;
-  broadcastQueue: Map<number, Uint8Array[]>;
-  stateVersion: number;
-
-  // Actions
-  broadcastMessage: (message: string) => Promise<number>;
-  startBroadcasting: () => void;
-  stopBroadcasting: () => void;
-  clearAllAndStop: () => Promise<void>;
-
-  // Utility functions
-  getCurrentBroadcastInfo: () => { id?: number; text?: string };
-  getProgressFor: (state: MessageState) => {
-    received: number;
-    total: number;
-    percent: number;
-  };
-
-  // Force re-render trigger for UI updates
-  forceUpdate: () => void;
+  /** Online, with a wallet to pay fees, so it can submit payments for others. */
+  isGateway: boolean;
+  radioOn: boolean;
+  setRadioOn: (on: boolean) => void;
+  /** The latest Bluetooth problem, or null. */
+  problem: string | null;
+  activity: MeshActivity[];
+  pay: (payment: Payment) => string;
+  getPayment: (id: string) => SentPayment | undefined;
+  stopSending: (id: string) => void;
 }
 
 const BleContext = createContext<BleContextType | undefined>(undefined);
 
-interface BleProviderProps {
-  children: ReactNode;
-}
+const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-export const BleProvider: React.FC<BleProviderProps> = ({ children }) => {
-  const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const [stateVersion, setStateVersion] = useState(0);
-
-  // Use NetInfo to get real network connectivity status
+export const BleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const netInfo = useNetInfo();
-  const hasInternet = netInfo.isConnected ?? false;
+  // isInternetReachable is null until it has been checked.
+  const hasInternet = netInfo.isConnected === true && netInfo.isInternetReachable !== false;
 
-  // Refs for persistent state
-  const managerRef = useRef<BleManager | null>(null);
-  const masterStateRef = useRef<Map<number, MessageState>>(new Map());
-  const broadcastQueueRef = useRef<Map<number, Uint8Array[]>>(new Map());
-  const masterIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const broadcastCursorRef = useRef<{ queueIndex: number; chunkIndex: number }>(
-    {
-      queueIndex: 0,
-      chunkIndex: 0,
-    }
-  );
-  const stopScannerRef = useRef<(() => void) | null>(null);
+  const [radioOn, setRadioOn] = useState(true);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const changed = useRef(false);
 
-  // Force update function for UI re-renders
-  const forceUpdate = () => {
-    setStateVersion((n) => n + 1);
-  };
+  const [{ node, chain, service }] = useState(() => {
+    const node = new MeshNode();
+    const chain = createFlowChain({
+      rpcUrl: CONTRACT_CONFIG.RPC_URL,
+      chainId: CONTRACT_CONFIG.CHAIN_ID,
+      contractAddress: CONTRACT_CONFIG.CONTRACT_ADDRESS,
+      relayerPrivateKey: CONTRACT_CONFIG.RELAYER_PRIVATE_KEY,
+    });
+    const service = new PaymentService(node, chain, nowSeconds, () => setVersion((n) => n + 1));
+    return { node, chain, service };
+  });
 
-  // Handle incoming BLE chunks
-  const handleIncomingChunk = (chunk: Uint8Array) => {
-    const decoded = decodeSingleChunk(chunk);
-    if (!decoded) return;
-
-    const { id, totalChunks, chunkNumber, isAck } = decoded;
-    const masterState = masterStateRef.current;
-    let entry = masterState.get(id);
-
-    if (entry && !entry.isAck && isAck) {
-      // This is the first chunk of a response to our request.
-      // Instead of deleting the state, we update it to receive the response.
-      entry.isAck = true;
-      entry.isComplete = false;
-      entry.fullMessage = ""; // Clear the old request message text
-      entry.chunks.clear(); // Clear the old request chunks
-      entry.totalChunks = totalChunks; // Update with the new total for the response
-    }
-
-    if (!entry) {
-      entry = {
-        id,
-        totalChunks,
-        isComplete: false,
-        isAck,
-        chunks: new Map<number, Uint8Array>(),
-        fullMessage: "",
-      };
-      masterState.set(id, entry);
-    }
-
-    if (entry.isComplete || entry.chunks.has(chunkNumber)) {
-      return;
-    }
-
-    entry.chunks.set(chunkNumber, chunk);
-    forceUpdate();
-
-    if (entry.chunks.size === entry.totalChunks) {
-      entry.isComplete = true;
-
-      // --- CORRECTED REASSEMBLY LOGIC ---
-      const DATA_PER_CHUNK = 6;
-      const fullBinary = new Uint8Array(entry.totalChunks * DATA_PER_CHUNK);
-      let offset = 0;
-
-      // This loop ensures chunks are placed in the correct order (1, 2, 3, ...),
-      // regardless of the order they were received in.
-      for (let i = 1; i <= entry.totalChunks; i++) {
-        const part = entry.chunks.get(i)!.slice(3); // Get chunk by its number and slice header
-        fullBinary.set(part, offset);
-        offset += part.length;
-      }
-
-      const decoder = new TextDecoder();
-      const fullMessage = decoder.decode(fullBinary).replace(/\0/g, ""); // Remove null padding
-      entry.fullMessage = fullMessage;
-      // --- END OF FIX ---
-
-      forceUpdate();
-
-      if (hasInternet && !entry.isAck) {
-        handleApiResponse(id, fullMessage);
-      } else if (!hasInternet || entry.isAck) {
-        // Also ensure re-broadcasted chunks are in order (relay ACKs even if node has internet)
-        const orderedChunks = [];
-        for (let i = 1; i <= entry.totalChunks; i++) {
-          orderedChunks.push(entry.chunks.get(i)!);
-        }
-        addToBroadcastQueue(id, orderedChunks);
-      }
-    }
-  };
-
-  // Handle API responses
-  const handleApiResponse = async (id: number, messageText: string) => {
-    try {
-      const apiResponse = await submitTransactionToBlockchain(messageText);
-      const ackChunks = encodeMessageToChunks(apiResponse, { id, isAck: true });
-
-      const ackState: MessageState = {
-        id,
-        totalChunks: ackChunks.length,
-        isComplete: true,
-        isAck: true,
-        chunks: new Map(ackChunks.map((chunk, i) => [i + 1, chunk])),
-        fullMessage: apiResponse,
-      };
-      masterStateRef.current.set(id, ackState);
-      forceUpdate();
-
-      addToBroadcastQueue(id, ackChunks);
-    } catch (err) {
-      console.error("API handling error", err);
-    }
-  };
-
-  // Add chunks to broadcast queue
-  const addToBroadcastQueue = (id: number, chunks: Uint8Array[]) => {
-    broadcastQueueRef.current.set(id, chunks);
-    if (!masterIntervalRef.current) {
-      startMasterBroadcastLoop();
-    }
-  };
-
-  // We need an active flag to securely break the async loop
-  const loopActiveRef = useRef<boolean>(false);
-
-  // Start the master broadcast loop
-  const startMasterBroadcastLoop = () => {
-    if (loopActiveRef.current) return; // Prevent multiple loops
-    loopActiveRef.current = true;
-    setIsBroadcasting(true);
-    
-    // Clear any leftover interval just in case
-    if (masterIntervalRef.current) {
-      clearInterval(masterIntervalRef.current);
-      clearTimeout(masterIntervalRef.current);
-    }
-
-    broadcastCursorRef.current = { queueIndex: 0, chunkIndex: 0 };
-
-    const runLoop = async () => {
-      if (!loopActiveRef.current) return;
-
-      const entries = Array.from(broadcastQueueRef.current.entries());
-      if (entries.length === 0) {
-        stopMasterBroadcastLoop();
-        return;
-      }
-
-      let { queueIndex, chunkIndex } = broadcastCursorRef.current;
-      if (queueIndex >= entries.length) queueIndex = 0;
-
-      const [currentId, chunksToBroadcast] = entries[queueIndex]!;
-      if (!chunksToBroadcast || chunksToBroadcast.length === 0) {
-        broadcastQueueRef.current.delete(currentId);
-        broadcastCursorRef.current = { queueIndex: 0, chunkIndex: 0 };
-        if (loopActiveRef.current) {
-           masterIntervalRef.current = setTimeout(runLoop, 400) as any;
-        }
-        return;
-      }
-
-      if (chunkIndex >= chunksToBroadcast.length) chunkIndex = 0;
-
-      try {
-        // CRUCIAL: Await the broadcast to prevent crashing Android's Bluetooth stack
-        await broadcastOverBle(chunksToBroadcast[chunkIndex]);
-      } catch (e) {
-        console.error("broadcast error", e);
-      }
-
-      chunkIndex++;
-      if (chunkIndex >= chunksToBroadcast.length) {
-        chunkIndex = 0;
-        queueIndex++;
-        if (queueIndex >= entries.length) queueIndex = 0;
-      }
-
-      broadcastCursorRef.current = { queueIndex, chunkIndex };
-      forceUpdate();
-
-      if (loopActiveRef.current) {
-        // 400ms interval allows the Bluetooth Radio enough time to scan AND advertise
-        masterIntervalRef.current = setTimeout(runLoop, 400) as any;
-      }
-    };
-
-    // Kickoff
-    runLoop();
-  };
-
-  // Stop the master broadcast loop
-  const stopMasterBroadcastLoop = () => {
-    loopActiveRef.current = false;
-    if (masterIntervalRef.current) {
-      clearInterval(masterIntervalRef.current);
-      clearTimeout(masterIntervalRef.current);
-      masterIntervalRef.current = null;
-    }
-    stopBleBroadcast();
-    setIsBroadcasting(false);
-    broadcastCursorRef.current = { queueIndex: 0, chunkIndex: 0 };
-    forceUpdate();
-  };
-
-  // Broadcast a new message
-  const broadcastMessage = async (message: string): Promise<number> => {
-    try {
-      const chunks = encodeMessageToChunks(message, { isAck: false });
-      const id = decodeSingleChunk(chunks[0])!.id;
-
-      const newState: MessageState = {
-        id,
-        totalChunks: chunks.length,
-        isComplete: true,
-        isAck: false,
-        chunks: new Map(chunks.map((c, i) => [i + 1, c])),
-        fullMessage: message,
-      };
-
-      masterStateRef.current.set(id, newState);
-      forceUpdate();
-      addToBroadcastQueue(id, chunks);
-      return id;
-    } catch (err) {
-      throw err;
-    }
-  };
-
-  // Get current broadcast info for UI
-  const getCurrentBroadcastInfo = (): { id?: number; text?: string } => {
-    const entries = Array.from(broadcastQueueRef.current.entries());
-    if (entries.length === 0) return {};
-    let idx = broadcastCursorRef.current.queueIndex;
-    if (idx >= entries.length) idx = 0;
-    const [id] = entries[idx];
-    const state = masterStateRef.current.get(id);
-    if (!state) {
-      const chunks = entries[idx][1];
-      try {
-        const maybe = decodeSingleChunk(chunks[0]) as any;
-        return {
-          id,
-          text: maybe?.decodedData?.slice(0, 120) ?? "Broadcasting...",
-        };
-      } catch {
-        return { id, text: "Broadcasting..." };
-      }
-    }
-    const maxLen = 60;
-    const text =
-      state.fullMessage.length > maxLen
-        ? `${state.fullMessage.slice(0, maxLen)}...`
-        : state.fullMessage;
-    return { id: state.id, text };
-  };
-
-  // Get progress for a message state
-  const getProgressFor = (state: MessageState) => {
-    const received = state.chunks.size;
-    const total = state.totalChunks || 1;
-    const percent = Math.round((received / total) * 100);
-    return { received, total, percent };
-  };
-
-  // Clear everything and stop all operations
-  const clearAllAndStop = async () => {
-    // Stop all current operations
-    if (stopScannerRef.current) {
-      stopScannerRef.current();
-      stopScannerRef.current = null;
-    }
-    if (masterIntervalRef.current) {
-      clearInterval(masterIntervalRef.current);
-      masterIntervalRef.current = null;
-    }
-    await stopBleBroadcast();
-
-    // Destroy the BleManager instance to clear the native cache
-    if (managerRef.current) {
-      managerRef.current.destroy();
-      managerRef.current = null;
-    }
-
-    // Clear all application-level state
-    masterStateRef.current.clear();
-    broadcastQueueRef.current.clear();
-    setIsBroadcasting(false);
-    broadcastCursorRef.current = { queueIndex: 0, chunkIndex: 0 };
-
-    // Force a UI update to reflect the cleared state
-    forceUpdate();
-
-    // Re-initialize and restart the scanner after a short delay
-    setTimeout(() => {
-      try {
-        // Create a new BleManager instance
-        if (Platform.OS !== "web") {
-          managerRef.current = new BleManager();
-        }
-        // Start listening again
-        stopScannerRef.current = listenOverBle(
-          managerRef.current,
-          handleIncomingChunk
-        );
-        console.log("BLE stack reset and scanner restarted.");
-      } catch (e) {
-        console.error("Failed to restart scanner after clear:", e);
-      }
-    }, 500);
-  };
-
-  // Initialize BLE on mount
   useEffect(() => {
-    let isMounted = true;
+    service.setOnline(hasInternet);
+  }, [service, hasInternet]);
 
-    const setupBle = async () => {
-      // First, request all necessary runtime permissions before starting anything
-      await requestBluetoothPermissions();
+  useEffect(() => {
+    const timer = setInterval(() => service.update(), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [service]);
 
-      if (!isMounted) return;
-
-      if (Platform.OS !== "web") {
-        managerRef.current = new BleManager();
-      }
-      if (Platform.OS === "android") {
-        try {
-          if (BleAdvertiser && (BleAdvertiser as any).setCompanyId) {
-            (BleAdvertiser as any).setCompanyId(0xffff);
-          }
-        } catch (e) {
-          console.error("BLE advertiser init error:", e);
-        }
-      }
-
-      // Start listening for BLE messages - this runs continuously in the background
-      stopScannerRef.current = listenOverBle(
-        managerRef.current,
-        handleIncomingChunk
-      );
-    };
-
-    setupBle();
-
-    return () => {
-      isMounted = false;
-      try {
-        stopScannerRef.current?.();
-      } catch {}
-      stopScannerRef.current = null;
-
-      if (masterIntervalRef.current) {
-        clearInterval(masterIntervalRef.current);
-        masterIntervalRef.current = null;
-      }
-      try {
-        managerRef.current?.destroy();
-      } catch {}
-      managerRef.current = null;
-    };
+  // Packets arrive many times a second, so redraw at most twice a second.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!changed.current) return;
+      changed.current = false;
+      setVersion((n) => n + 1);
+    }, 500);
+    return () => clearInterval(timer);
   }, []);
 
-  const contextValue: BleContextType = {
-    // State
-    isBroadcasting,
-    hasInternet,
-    masterState: masterStateRef.current,
-    broadcastQueue: broadcastQueueRef.current,
-    stateVersion,
+  useEffect(() => {
+    if (!radioOn) return;
+    let stop: (() => void) | null = null;
+    let cancelled = false;
 
-    // Actions
-    broadcastMessage,
-    startBroadcasting: startMasterBroadcastLoop,
-    stopBroadcasting: stopMasterBroadcastLoop,
-    clearAllAndStop,
+    const start = async () => {
+      if (Platform.OS !== 'android') {
+        setProblem('Offline payments work on Android phones only.');
+        return;
+      }
+      const granted = await requestBluetoothPermissions();
+      if (cancelled) return;
+      if (!granted) {
+        setProblem('Allow Bluetooth and Location in Android settings, then turn Bluetooth relay on again.');
+        return;
+      }
+      setProblem(null);
+      stop = startRadio(node, {
+        onFrame: () => {
+          changed.current = true;
+        },
+        onMessage: (message) => {
+          service.handleMessage(message);
+        },
+        onError: setProblem,
+        onRecovered: () => setProblem(null),
+      });
+    };
+    start().catch((error) => setProblem(String(error)));
 
-    // Utility functions
-    getCurrentBroadcastInfo,
-    getProgressFor,
-    forceUpdate,
-  };
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [node, service, radioOn]);
 
-  return (
-    <BleContext.Provider value={contextValue}>{children}</BleContext.Provider>
+  const value = useMemo<BleContextType>(
+    () => ({
+      hasInternet,
+      isGateway: hasInternet && chain.canSubmit,
+      radioOn,
+      setRadioOn,
+      problem,
+      activity: node.list(),
+      pay: (payment) => service.pay(payment),
+      getPayment: (id) => service.get(id),
+      stopSending: (id) => service.stopSending(id),
+    }),
+    // version changes whenever the node or a payment does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasInternet, chain, radioOn, problem, node, service, version]
   );
+
+  return <BleContext.Provider value={value}>{children}</BleContext.Provider>;
 };
 
-// Hook to use the BLE context
 export const useBle = (): BleContextType => {
   const context = useContext(BleContext);
   if (context === undefined) {
-    throw new Error("useBle must be used within a BleProvider");
+    throw new Error('useBle must be used within a BleProvider');
   }
   return context;
 };

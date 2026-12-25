@@ -3,8 +3,9 @@
 > **This is a modified fork of [NONET](https://github.com/team-somehow/nonet), built by [team-somehow](https://github.com/team-somehow).** The idea, app, contracts and protocol are their work.
 >
 > **Changes in this fork** by [Mohan Karthikeya](https://github.com/mohan-karthikeya) ([full diff](https://github.com/team-somehow/nonet/compare/main...mohan-karthikeya:nonet:main)):
-> - Bluetooth broadcasts wait for each packet to finish, and online nodes now relay confirmations
-> - Decimal token amounts work, and the sender tracks its broadcast by ID
+> - New Bluetooth mesh protocol, written from scratch: 13 packets per payment instead of 93 ([design and results](nonet-app-node/lib/mesh/README.md))
+> - A payment is shown as confirmed only after the sender's phone finds it on the blockchain
+> - Decimal token amounts work
 > - Android Bluetooth and camera permission handling corrected
 > - Wallet and address code uses `ethers`
 > - All 11 TypeScript errors fixed

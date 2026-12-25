@@ -1,166 +1,47 @@
 import React, { useState } from 'react';
-import {
-  View,
-  StyleSheet,
-  ScrollView,
-  Alert,
-  FlatList,
-  Image,
-} from 'react-native';
-import {
-  Text,
-  TextInput,
-  Button,
-  Card,
-  Surface,
-  Modal,
-  Portal,
-  List,
-  Divider,
-  Chip,
-  useTheme,
-} from 'react-native-paper';
-import { useLocalSearchParams, router } from 'expo-router';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { Button, Card, Surface, Text, TextInput, useTheme } from 'react-native-paper';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Wallet } from 'ethers';
+import { CONTRACT_CONFIG } from '@/constants/contracts';
+import { useBle } from '@/contexts/BleContext';
 import { useWallet } from '@/contexts/WalletContext';
-import {
-  CHAINS,
-  DEFAULT_CHAIN,
-  Chain,
-} from '@/constants/assets';
-import { TransactionLoader } from '@/components/TransactionLoader';
+import { createPayment } from '@/lib/payments/sign';
 
 export default function TransactionPage(): React.JSX.Element {
   const { toAddress } = useLocalSearchParams<{ toAddress: string }>();
-  const { userWalletAddress, isLoggedIn } = useWallet();
+  const { userWalletAddress, walletData, isLoggedIn } = useWallet();
+  const { pay } = useBle();
   const theme = useTheme();
+  const [amount, setAmount] = useState('');
+  const [sending, setSending] = useState(false);
 
-  // Transaction state
-  const [amount, setAmount] = useState<string>('');
-  const [selectedChain, setSelectedChain] = useState<Chain>(DEFAULT_CHAIN);
-
-  // Modal states
-  const [showChainModal, setShowChainModal] = useState(false);
-  const [showTransactionLoader, setShowTransactionLoader] = useState(false);
-
-  const handleSubmitTransaction = async () => {
-    if (!isLoggedIn || !userWalletAddress) {
+  const handleSend = async () => {
+    if (!walletData) {
       Alert.alert('Error', 'Please create a wallet first');
       return;
     }
-
-    if (!amount || parseFloat(amount) <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
-      return;
+    setSending(true);
+    try {
+      const payment = await createPayment(
+        new Wallet(walletData.privateKey),
+        {
+          to: toAddress ?? '',
+          amount: amount.trim(),
+          contractAddress: CONTRACT_CONFIG.CONTRACT_ADDRESS,
+          chainId: CONTRACT_CONFIG.CHAIN_ID,
+        },
+        Math.floor(Date.now() / 1000)
+      );
+      const id = pay(payment);
+      router.replace({ pathname: '/payment', params: { id } });
+    } catch (error) {
+      setSending(false);
+      // ethers puts the readable part in shortMessage.
+      const { shortMessage, message } = error as { shortMessage?: string; message?: string };
+      Alert.alert('Payment not sent', shortMessage ?? message ?? 'Unknown error');
     }
-
-    if (!toAddress) {
-      Alert.alert('Error', 'Recipient address is required');
-      return;
-    }
-
-    // Show the transaction loader with mesh network flow
-    setShowTransactionLoader(true);
   };
-
-  const generateOfflineTransactionHash = (): string => {
-    // Generate a realistic-looking transaction hash for offline display
-    const chars = '0123456789abcdef';
-    let hash = '0x';
-    for (let i = 0; i < 64; i++) {
-      hash += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return hash;
-  };
-
-  const handleTransactionComplete = (fullMessage?: string) => {
-    setShowTransactionLoader(false);
-
-    // Use the response message as transaction hash if available, otherwise generate one
-    let txHash: string;
-    if (fullMessage) {
-      // If we received a response, try to extract transaction hash from it
-      try {
-        const response = JSON.parse(fullMessage);
-        txHash =
-          response.transactionHash ||
-          response.hash ||
-          generateOfflineTransactionHash();
-      } catch {
-        // If parsing fails, use the full message as hash or generate one
-        txHash =
-          fullMessage.length > 10
-            ? fullMessage
-            : generateOfflineTransactionHash();
-      }
-    } else {
-      txHash = generateOfflineTransactionHash();
-    }
-
-    const timestamp = Date.now().toString();
-
-    // Navigate to success page with transaction details
-    router.replace({
-      pathname: '/transaction-success',
-      params: {
-        amount,
-        currency: selectedChain.symbol, // Use chain symbol as currency
-        toAddress: toAddress || '',
-        fromAddress: userWalletAddress || '',
-        chain: selectedChain.name,
-        txHash,
-        timestamp,
-        fullMessage: fullMessage || '', // Pass the full response message
-      },
-    });
-  };
-
-  const handleTransactionCancel = () => {
-    setShowTransactionLoader(false);
-    Alert.alert(
-      'Transaction Cancelled',
-      'Your transaction has been cancelled.'
-    );
-  };
-
-
-  const renderChainItem = ({ item }: { item: Chain }) => (
-    <List.Item
-      title={item.name}
-      description={item.symbol}
-      left={() => (
-        <View style={styles.imageContainer}>
-          <Image source={item.imageUrl} style={styles.chainImage} />
-        </View>
-      )}
-      right={() =>
-        selectedChain.id === item.id ? <List.Icon icon="check" /> : null
-      }
-      onPress={() => {
-        setSelectedChain(item);
-        setShowChainModal(false);
-      }}
-      style={styles.modalListItem}
-      titleStyle={styles.modalItemTitle}
-      descriptionStyle={styles.modalItemDescription}
-    />
-  );
-
-  // Show loader if transaction is being processed
-  if (showTransactionLoader) {
-    return (
-      <TransactionLoader
-        onComplete={handleTransactionComplete}
-        onCancel={handleTransactionCancel}
-        transactionData={{
-          amount,
-          currency: selectedChain.symbol,
-          toAddress: toAddress || '',
-          chain: selectedChain.name,
-          chainId: selectedChain.chainId,
-        }}
-      />
-    );
-  }
 
   return (
     <ScrollView
@@ -209,30 +90,17 @@ export default function TransactionPage(): React.JSX.Element {
           </Card.Content>
         </Card>
 
-        {/* Chain Selection */}
+        {/* Network */}
         <Card style={styles.card}>
           <Card.Content>
             <Text variant="labelLarge" style={styles.label}>
               Network
             </Text>
-            <List.Item
-              title={selectedChain.name}
-              description={selectedChain.symbol}
-              left={() => (
-                <View style={styles.imageContainer}>
-                  <Image
-                    source={selectedChain.imageUrl}
-                    style={styles.chainImage}
-                  />
-                </View>
-              )}
-              right={() => <List.Icon icon="chevron-down" />}
-              onPress={() => setShowChainModal(true)}
-              style={styles.selectorItem}
-            />
+            <Text variant="bodyMedium">
+              {CONTRACT_CONFIG.NETWORK_NAME} ({CONTRACT_CONFIG.TOKEN_SYMBOL} test tokens, no real value)
+            </Text>
           </Card.Content>
         </Card>
-
 
         {/* Amount Input */}
         <Card style={styles.card}>
@@ -246,9 +114,9 @@ export default function TransactionPage(): React.JSX.Element {
                 value={amount}
                 onChangeText={setAmount}
                 placeholder="0.00"
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 mode="outlined"
-                right={<TextInput.Affix text={selectedChain.symbol} />}
+                right={<TextInput.Affix text={CONTRACT_CONFIG.TOKEN_SYMBOL} />}
               />
             </View>
           </Card.Content>
@@ -257,13 +125,13 @@ export default function TransactionPage(): React.JSX.Element {
         {/* Submit Button */}
         <Button
           mode="contained"
-          onPress={handleSubmitTransaction}
-          disabled={!isLoggedIn || !amount || showTransactionLoader}
-          loading={showTransactionLoader}
+          onPress={handleSend}
+          disabled={!isLoggedIn || !amount || sending}
+          loading={sending}
           style={styles.submitButton}
           contentStyle={styles.submitButtonContent}
         >
-          {showTransactionLoader ? 'Processing...' : 'Send Transaction'}
+          Send Transaction
         </Button>
 
         {/* Cancel Button */}
@@ -275,34 +143,6 @@ export default function TransactionPage(): React.JSX.Element {
           Cancel
         </Button>
       </View>
-
-
-      {/* Chain Selection Modal */}
-      <Portal>
-        <Modal
-          visible={showChainModal}
-          onDismiss={() => setShowChainModal(false)}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Surface style={styles.modalSurface}>
-            <View style={styles.modalHeader}>
-              <Text variant="titleLarge">Select Network</Text>
-              <Button onPress={() => setShowChainModal(false)} mode="text">
-                Close
-              </Button>
-            </View>
-            <Divider />
-            <FlatList
-              data={CHAINS}
-              renderItem={renderChainItem}
-              keyExtractor={(item) => item.id}
-              style={styles.modalList}
-              showsVerticalScrollIndicator={false}
-              ItemSeparatorComponent={() => null}
-            />
-          </Surface>
-        </Modal>
-      </Portal>
     </ScrollView>
   );
 }
@@ -333,17 +173,11 @@ const styles = StyleSheet.create({
   addressText: {
     fontFamily: 'monospace',
   },
-  selectorItem: {
-    paddingHorizontal: 0,
-  },
   amountContainer: {
     marginTop: 8,
   },
   amountInput: {
     fontSize: 18,
-  },
-  memoInput: {
-    marginTop: 8,
   },
   submitButton: {
     marginTop: 24,
@@ -354,69 +188,5 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     marginBottom: 16,
-  },
-  modalContainer: {
-    margin: 20,
-    maxHeight: '80%',
-  },
-  modalSurface: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: '#FFFFFF',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
-  },
-  modalList: {
-    maxHeight: 400,
-    paddingVertical: 8,
-  },
-  imageContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#F8F9FA',
-    borderWidth: 2,
-    borderColor: '#E5E5EA',
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    marginRight: 4,
-  },
-  chainImage: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
-  modalListItem: {
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    minHeight: 80,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#F0F0F0',
-  },
-  modalItemTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  modalItemDescription: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '500',
   },
 });

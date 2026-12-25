@@ -144,6 +144,16 @@ test('stop ends broadcasting without delivering the message again', () => {
   assert.equal(node.nextFrame(NOW), null);
 });
 
+test('the activity list shows arriving and stored messages', () => {
+  const { message, frames } = sender();
+  const node = new MeshNode();
+  const activity = { id: message.id, kind: MessageKind.Payment, total: frames.length };
+  node.receive(frames[0], NOW);
+  assert.deepEqual(node.list(), [{ ...activity, received: 1, broadcasting: false }]);
+  receiveAll(node, frames);
+  assert.deepEqual(node.list(), [{ ...activity, received: frames.length, broadcasting: true }]);
+});
+
 test('several messages take turns', () => {
   const node = new MeshNode();
   for (const seed of [1, 2, 3]) {

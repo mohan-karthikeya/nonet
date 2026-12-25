@@ -1,3 +1,6 @@
+// ethers looks for secure random numbers when it loads, so this must come first.
+import 'react-native-get-random-values';
+
 // // React Native polyfills for Node.js modules
 // import 'react-native-get-random-values';
 // // import 'react-native-url-polyfill/auto';

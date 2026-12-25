@@ -191,10 +191,12 @@ export default function RootLayout() {
                 }}
               />
               <Stack.Screen
-                name="transaction-success"
+                name="payment"
                 options={{
-                  title: 'Transaction Success',
-                  headerShown: false,
+                  title: 'Payment',
+                  headerShown: true,
+                  headerStyle: { backgroundColor: Colors.light.background },
+                  headerTintColor: Colors.light.text,
                 }}
               />
               <Stack.Screen

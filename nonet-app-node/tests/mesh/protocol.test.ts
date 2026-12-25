@@ -12,7 +12,8 @@ import {
   toFrames,
 } from '../../lib/mesh/index.ts';
 import { MAX_PAYLOAD_BYTES } from '../../lib/mesh/message.ts';
-import { NOW, paymentHash, samplePayment, seededRandom } from './helpers.ts';
+import { paymentHash } from '../../lib/payments/sign.ts';
+import { NOW, samplePayment, seededRandom } from './helpers.ts';
 
 test('a payment survives encoding and its signature still verifies', () => {
   const payment = samplePayment();
