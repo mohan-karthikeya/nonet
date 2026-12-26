@@ -255,6 +255,10 @@ Each device maintains a master state of all active messages:
 
 #### Smart Contract Addresses
 
+- **This fork's test token (MESH), Flow Testnet**: [`0x3A0C142aC58DD38B226CE5B53ea74f0Af5c2712F`](https://evm-testnet.flowscan.io/address/0x3A0C142aC58DD38B226CE5B53ea74f0Af5c2712F)
+
+From the original project:
+
 - **Hedera Testnet**: [`0xc6C46289fA5FdC583Cdb5e5C2900af4333423787`](https://hashscan.io/testnet/contract/0.0.6915692)
 - **Flow Testnet**: [`0xc7a5Fd47Bc5725600E03124263056C897fb96b6c`](https://evm-testnet.flowscan.io/address/0xc7a5Fd47Bc5725600E03124263056C897fb96b6c)
 
