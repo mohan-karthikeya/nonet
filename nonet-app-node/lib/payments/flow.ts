@@ -52,41 +52,45 @@ export function containsPayment(
 export function createFlowChain(config: FlowConfig): FlowChain {
   const provider = new JsonRpcProvider(config.rpcUrl, Network.from(config.chainId), {
     staticNetwork: true,
+    // The cache can return an old transaction count when two payments are submitted in a row.
+    cacheTimeout: -1,
   });
 
   let wallet: Wallet | null = null;
   let canPayFees = false;
   let nextBalanceCheck = 0;
 
-  /** Sent transactions we lost track of, by payment nonce, so a retry can pick them up. */
+  /** Sent transactions we lost track of, by sender and nonce, so a retry can pick them up. */
   const unfinished = new Map<string, string>();
 
   const submit = async (payment: Payment): Promise<SubmitResult> => {
     if (!wallet) return { result: 'unavailable' };
+    // Not the nonce alone: another sender may have copied it.
+    const key = `${payment.from}:${payment.nonce}`;
     const contract = new Contract(config.contractAddress, contractInterface, wallet as ContractRunner);
     const args = [
       payment.from, payment.to, payment.value, payment.validAfter,
       payment.validBefore, payment.nonce, payment.signature,
     ];
     try {
-      const earlier = unfinished.get(payment.nonce);
+      const earlier = unfinished.get(key);
       if (earlier) {
         const receipt = await provider.getTransactionReceipt(earlier);
         if (!receipt) return { result: 'unavailable' };
-        unfinished.delete(payment.nonce);
+        unfinished.delete(key);
         return receipt.status === 1 ? { result: 'mined', txHash: earlier } : { result: 'refused' };
       }
       // Try it without sending first, so a bad payment costs no fee.
       await contract.transferWithAuthorization.staticCall(...args);
       const sent = await contract.transferWithAuthorization(...args);
-      unfinished.set(payment.nonce, sent.hash);
+      unfinished.set(key, sent.hash);
       await sent.wait();
-      unfinished.delete(payment.nonce);
+      unfinished.delete(key);
       return { result: 'mined', txHash: sent.hash };
     } catch (error) {
       if (isError(error, 'INSUFFICIENT_FUNDS')) canPayFees = false;
       if (!isError(error, 'CALL_EXCEPTION')) return { result: 'unavailable' };
-      unfinished.delete(payment.nonce);
+      unfinished.delete(key);
       return { result: error.reason?.includes('nonce used') ? 'already-used' : 'refused' };
     }
   };

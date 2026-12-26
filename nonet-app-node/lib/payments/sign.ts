@@ -7,7 +7,7 @@ import type { Payment } from '../mesh/index.ts';
 export const TOKEN_DECIMALS = 18;
 export const PAYMENT_LIFETIME = 60 * 60;
 
-/** The hash checked by the EIPThreeDoubleZeroNine contract. */
+/** The hash checked by the token contract (getMessageHash). */
 export function paymentHash(p: Omit<Payment, 'signature'>): Uint8Array {
   return getBytes(
     solidityPackedKeccak256(

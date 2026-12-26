@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const solc = require('solc');
-const FILE = 'EIPThreeDoubleZeroNine.sol';
+const NAME = 'MeshTestToken';
+const FILE = `${NAME}.sol`;
 const read = (path: string | URL) => readFileSync(path, 'utf8');
 
 const input = {
@@ -25,7 +26,7 @@ const output = JSON.parse(
 const errors = (output.errors ?? []).filter((e: { severity: string }) => e.severity === 'error');
 if (errors.length > 0) throw new Error(errors.map((e: any) => e.formattedMessage).join('\n'));
 
-const { abi, evm } = output.contracts[FILE].EIPThreeDoubleZeroNine;
+const { abi, evm } = output.contracts[FILE][NAME];
 writeFileSync(
   new URL('token.compiled.json', import.meta.url),
   JSON.stringify({ abi, bytecode: `0x${evm.bytecode.object}` }, null, 1) + '\n'

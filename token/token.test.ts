@@ -8,7 +8,7 @@ import { Contract, JsonRpcProvider, Wallet, parseEther } from 'ethers';
 import { MeshNode } from '../nonet-app-node/lib/mesh/index.ts';
 import { createFlowChain } from '../nonet-app-node/lib/payments/flow.ts';
 import { PaymentService } from '../nonet-app-node/lib/payments/service.ts';
-import { createPayment } from '../nonet-app-node/lib/payments/sign.ts';
+import { createPayment, paymentHash } from '../nonet-app-node/lib/payments/sign.ts';
 import { FEE_FLOW, PAYER_TOKENS, TOKEN_SYMBOL, ensureToken, fundPhones } from './setup.ts';
 import type { TokenInfo } from './setup.ts';
 
@@ -99,6 +99,37 @@ test('a payment larger than the balance is refused without costing a fee', async
   await exchange(sender, gateway);
   assert.equal(sender.service.get(id)?.refusalReported, true);
   assert.equal(await provider.getBalance(online.address), before);
+});
+
+test('a stranger cannot block a payment by using its nonce first', async () => {
+  const { chain } = phone(online);
+  const payment = await pay('2');
+  const stranger = Wallet.createRandom();
+  const copied = { ...payment, from: stranger.address, to: stranger.address, value: 0n };
+  const attack = { ...copied, signature: await stranger.signMessage(paymentHash(copied)) };
+  const balance = await contract.balanceOf(shop.address);
+
+  assert.equal((await chain.submit(attack)).result, 'mined');
+  assert.equal((await chain.submit(payment)).result, 'mined');
+  assert.equal(await contract.balanceOf(shop.address), balance + parseEther('2'));
+});
+
+test('the contract rejects changed, expired and early payments', async () => {
+  const contractAs = new Contract(token.address, compiled.abi, owner);
+  const attempt = (p: Awaited<ReturnType<typeof pay>>) =>
+    contractAs.transferWithAuthorization.staticCall(
+      p.from, p.to, p.value, p.validAfter, p.validBefore, p.nonce, p.signature
+    );
+  const resign = async (changes: object) => {
+    const changed = { ...payment, ...changes };
+    return { ...changed, signature: await new Wallet(payer.privateKey).signMessage(paymentHash(changed)) };
+  };
+  const payment = await pay('1');
+  await attempt(payment);
+  await assert.rejects(attempt({ ...payment, value: 1n }), /signature mismatch/);
+  await assert.rejects(attempt({ ...payment, to: online.address }), /signature mismatch/);
+  await assert.rejects(attempt(await resign({ validBefore: now() - 60 })), /expired/);
+  await assert.rejects(attempt(await resign({ validAfter: now() + 600 })), /not valid yet/);
 });
 
 test('the same payment cannot be submitted twice', async () => {

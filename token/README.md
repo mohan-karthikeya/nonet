@@ -1,6 +1,6 @@
 # Your own test token
 
-Puts a copy of the token contract on Flow testnet, so the app does not depend on
+Puts your own token contract on Flow testnet, so the app does not depend on
 the original team's token. Everything here is test money with no real value.
 
 Needs Node 24.2 or newer. Run from this folder:
@@ -17,11 +17,13 @@ Needs Node 24.2 or newer. Run from this folder:
 
 Running step 4 again is safe: it reuses the token and only tops the phones up.
 
-## Known weakness
+## What changed from the original contract
 
-The contract, written by the original team, remembers used payment codes (nonces)
-for everyone together, not per sender. A nearby stranger can copy the code from a
-payment and use it first, which blocks that payment. They cannot take the money.
+`contracts/MeshTestToken.sol` is based on the original team's contract. Theirs keeps
+one list of used payment codes (nonces) for everyone, so a nearby stranger could copy
+the code from a payment, use it first, and block that payment. They could not take
+the money. Here each sender has their own list, as EIP-3009 specifies.
+`token.test.ts` runs this attack and checks that the payment still goes through.
 
 ## Development
 

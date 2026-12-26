@@ -6,6 +6,7 @@
 > - New Bluetooth mesh protocol, written from scratch: 13 packets per payment instead of 93 ([design and results](nonet-app-node/lib/mesh/README.md))
 > - A payment is shown as confirmed only after the sender's phone finds it on the blockchain
 > - Decimal token amounts work
+> - New token contract that stops a stranger from blocking a payment by copying its nonce ([details](token/README.md))
 > - Android Bluetooth and camera permission handling corrected
 > - Wallet and address code uses `ethers`
 > - All 11 TypeScript errors fixed
