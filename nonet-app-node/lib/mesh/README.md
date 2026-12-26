@@ -15,7 +15,7 @@ tested on phones yet.
 
 - `sign.ts` creates payments and checks signatures.
 - `service.ts` follows our own payments and submits other people's when this phone
-  is a gateway: online, with a wallet to pay fees.
+  is a gateway: online, with enough test FLOW in its own wallet to pay fees.
 - `flow.ts` talks to the blockchain.
 
 | Status | Meaning |
@@ -86,7 +86,7 @@ data and also needs a service UUID: 18 bytes for a 128-bit one, but only 4 for a
   payment as confirmed only after checking the blockchain itself.
 - **Payments are kept in memory only.** Closing the app loses their status and
   stops sending them. A phone that already has one can still submit it.
-- **The fee wallet's key is bundled into the app**, so use a testnet wallet only.
+- **Each phone stores its wallet key unencrypted**, so use testnet funds only.
 - **Payments are signed, not encrypted.** Nearby phones can read them.
 - **Jamming is possible.** A hostile phone can send bad packets using a real ID
   and delay delivery. It cannot change a payment, because the signature would fail.

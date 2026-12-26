@@ -9,7 +9,7 @@
 > - Android Bluetooth and camera permission handling corrected
 > - Wallet and address code uses `ethers`
 > - All 11 TypeScript errors fixed
-> - Hardcoded test wallet key replaced with environment variables (see the `.env.example` files)
+> - Hardcoded test wallet key removed: online phones pay fees from their own wallet, and the scripts use environment variables
 
 > **Revolutionary application enabling cryptocurrency transactions through Bluetooth Low Energy mesh networking - no internet required!**
 

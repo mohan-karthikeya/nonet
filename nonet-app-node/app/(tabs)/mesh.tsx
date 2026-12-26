@@ -9,7 +9,7 @@ export default function MeshScreen(): React.JSX.Element {
 
   let role = 'Offline: passing payments between nearby phones.';
   if (isGateway) role = 'Online: submitting nearby payments to the blockchain.';
-  else if (hasInternet) role = 'Online: passing payments on. This phone has no wallet to pay fees.';
+  else if (hasInternet) role = 'Online: passing payments on. This phone has no test FLOW to pay fees.';
 
   return (
     <ScrollView contentContainerStyle={styles.content}>

@@ -173,8 +173,8 @@ export default function RootLayout() {
   }, []);
   return (
     <PaperProvider theme={neoBrutalismPaperTheme as ThemeProp}>
-      <BleProvider>
-        <WalletProvider>
+      <WalletProvider>
+        <BleProvider>
           <ThemeProvider value={CustomLightTheme}>
             <Stack>
               <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -220,8 +220,8 @@ export default function RootLayout() {
             </Stack>
             <StatusBar style="dark" />
           </ThemeProvider>
-        </WalletProvider>
-      </BleProvider>
+        </BleProvider>
+      </WalletProvider>
     </PaperProvider>
   );
 }

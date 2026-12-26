@@ -5,6 +5,10 @@ import type { ContractRunner, TransactionReceipt } from 'ethers';
 import type { Payment } from '../mesh/index.ts';
 import type { Chain, SubmitResult } from './service.ts';
 
+/** A payment uses less than this much gas. */
+const GAS_NEEDED = 200_000n;
+const BALANCE_CHECK_MS = 30_000;
+
 const contractInterface = new Interface([
   'function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes signature)',
   'event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)',
@@ -15,8 +19,11 @@ export interface FlowConfig {
   rpcUrl: string;
   chainId: number;
   contractAddress: string;
-  /** Empty when this phone should not submit payments. */
-  relayerPrivateKey: string;
+}
+
+export interface FlowChain extends Chain {
+  /** This phone's own wallet, which pays the fees when it submits payments. */
+  setWallet(privateKey: string | null): void;
 }
 
 /** True only if the transaction succeeded and moved exactly this payment. */
@@ -42,17 +49,14 @@ export function containsPayment(
   return authorized && transferred;
 }
 
-export function createFlowChain(config: FlowConfig): Chain {
+export function createFlowChain(config: FlowConfig): FlowChain {
   const provider = new JsonRpcProvider(config.rpcUrl, Network.from(config.chainId), {
     staticNetwork: true,
   });
 
   let wallet: Wallet | null = null;
-  try {
-    if (config.relayerPrivateKey) wallet = new Wallet(config.relayerPrivateKey, provider);
-  } catch {
-    console.warn('The relayer private key is not valid, so this phone will not submit payments.');
-  }
+  let canPayFees = false;
+  let nextBalanceCheck = 0;
 
   /** Sent transactions we lost track of, by payment nonce, so a retry can pick them up. */
   const unfinished = new Map<string, string>();
@@ -80,6 +84,7 @@ export function createFlowChain(config: FlowConfig): Chain {
       unfinished.delete(payment.nonce);
       return { result: 'mined', txHash: sent.hash };
     } catch (error) {
+      if (isError(error, 'INSUFFICIENT_FUNDS')) canPayFees = false;
       if (!isError(error, 'CALL_EXCEPTION')) return { result: 'unavailable' };
       unfinished.delete(payment.nonce);
       return { result: error.reason?.includes('nonce used') ? 'already-used' : 'refused' };
@@ -89,7 +94,30 @@ export function createFlowChain(config: FlowConfig): Chain {
   return {
     chainId: config.chainId,
     contractAddress: config.contractAddress,
-    canSubmit: wallet !== null,
+    get canSubmit() {
+      return canPayFees;
+    },
+    setWallet(privateKey) {
+      wallet = privateKey ? new Wallet(privateKey, provider) : null;
+      canPayFees = false;
+      nextBalanceCheck = 0;
+    },
+    async refresh() {
+      const checked = wallet;
+      if (!checked || Date.now() < nextBalanceCheck) return;
+      nextBalanceCheck = Date.now() + BALANCE_CHECK_MS;
+      try {
+        const [balance, fees] = await Promise.all([
+          provider.getBalance(checked.address),
+          provider.getFeeData(),
+        ]);
+        const price = fees.maxFeePerGas ?? fees.gasPrice ?? 0n;
+        // Ignore the answer if the wallet changed in the meantime.
+        if (checked === wallet) canPayFees = balance > 0n && balance >= price * GAS_NEEDED;
+      } catch {
+        nextBalanceCheck = 0;
+      }
+    },
     submit,
     async check(payment, txHash) {
       try {

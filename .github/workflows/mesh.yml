@@ -26,9 +26,10 @@ jobs:
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run bench:mesh
+      - name: Payments on a local blockchain
+        working-directory: token
+        run: npm ci && npm test
 
-  # No fee wallet key is set, so these builds relay payments but never submit them.
-  # Never add one here: anyone could extract it from the APK.
   apk:
     needs: test
     runs-on: ubuntu-latest

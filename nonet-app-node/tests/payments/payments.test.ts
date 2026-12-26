@@ -20,11 +20,14 @@ class FakeBlockchain {
   submissions = 0;
   next: SubmitResult | null = null;
 
-  phone(canSubmit: boolean): Chain {
+  phone(funded: { value: boolean }): Chain {
     return {
       chainId,
       contractAddress,
-      canSubmit,
+      get canSubmit() {
+        return funded.value;
+      },
+      refresh: async () => {},
       submit: async (payment: Payment) => {
         this.submissions++;
         if (this.next) return this.next;
@@ -46,14 +49,16 @@ function setup() {
   const clock = { now: NOW };
   const phone = (canSubmit = false) => {
     const node = new MeshNode();
-    return { node, service: new PaymentService(node, blockchain.phone(canSubmit), () => clock.now) };
+    const funded = { value: canSubmit };
+    const service = new PaymentService(node, blockchain.phone(funded), () => clock.now);
+    return { node, service, funded };
   };
   return { blockchain, clock, phone };
 }
 type Phone = ReturnType<ReturnType<typeof setup>['phone']>;
 
 /** Lets phones in a line exchange frames for a while. */
-async function exchange(phones: Phone[], now = NOW, rounds = 200) {
+async function exchange(phones: Pick<Phone, 'node' | 'service'>[], now = NOW, rounds = 200) {
   for (let round = 0; round < rounds; round++) {
     for (const [i, phone] of phones.entries()) {
       const frame = phone.node.nextFrame(now);
@@ -199,6 +204,17 @@ test('a phone without a fee wallet relays but never submits', async () => {
   await exchange([sender, relay]);
   assert.equal(blockchain.submissions, 0);
   assert.ok(relay.node.nextFrame(NOW));
+});
+
+test('a phone that later receives money for fees submits what it was holding', async () => {
+  const { blockchain, phone } = setup();
+  const [sender, relay] = [phone(), phone()];
+  await relay.service.setOnline(true);
+  sender.service.pay(samplePayment());
+  await exchange([sender, relay]);
+  relay.funded.value = true;
+  await relay.service.update();
+  assert.equal(blockchain.mined.size, 1);
 });
 
 test('badly signed payments and payments for other tokens are not submitted', async () => {

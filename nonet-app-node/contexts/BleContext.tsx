@@ -8,13 +8,14 @@ import { startRadio } from '@/lib/mesh/radio';
 import { createFlowChain } from '@/lib/payments/flow';
 import { PaymentService } from '@/lib/payments/service';
 import type { SentPayment } from '@/lib/payments/service';
+import { useWallet } from '@/contexts/WalletContext';
 import { requestBluetoothPermissions } from '@/utils/permissions';
 
 const REFRESH_MS = 5000;
 
 interface BleContextType {
   hasInternet: boolean;
-  /** Online, with a wallet to pay fees, so it can submit payments for others. */
+  /** Online, and its wallet can pay fees, so it submits payments for others. */
   isGateway: boolean;
   radioOn: boolean;
   setRadioOn: (on: boolean) => void;
@@ -31,6 +32,8 @@ const BleContext = createContext<BleContextType | undefined>(undefined);
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 export const BleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { walletData } = useWallet();
+  const privateKey = walletData?.privateKey ?? null;
   const netInfo = useNetInfo();
   // isInternetReachable is null until it has been checked.
   const hasInternet = netInfo.isConnected === true && netInfo.isInternetReachable !== false;
@@ -46,15 +49,15 @@ export const BleProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rpcUrl: CONTRACT_CONFIG.RPC_URL,
       chainId: CONTRACT_CONFIG.CHAIN_ID,
       contractAddress: CONTRACT_CONFIG.CONTRACT_ADDRESS,
-      relayerPrivateKey: CONTRACT_CONFIG.RELAYER_PRIVATE_KEY,
     });
     const service = new PaymentService(node, chain, nowSeconds, () => setVersion((n) => n + 1));
     return { node, chain, service };
   });
 
   useEffect(() => {
+    chain.setWallet(privateKey);
     service.setOnline(hasInternet);
-  }, [service, hasInternet]);
+  }, [chain, service, privateKey, hasInternet]);
 
   useEffect(() => {
     const timer = setInterval(() => service.update(), REFRESH_MS);

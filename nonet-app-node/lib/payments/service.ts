@@ -1,6 +1,6 @@
 /**
  * PaymentService: follows our own payments, and submits other people's when this
- * phone is a gateway (it is online and has a wallet to pay the network fee).
+ * phone is a gateway (it is online and its wallet can pay the network fee).
  *
  * Receipts from the mesh are only hints, because anyone nearby can fake one. A
  * payment becomes "confirmed" only after this phone has checked the blockchain.
@@ -22,8 +22,10 @@ export type SubmitResult =
 export interface Chain {
   readonly chainId: number;
   readonly contractAddress: string;
-  /** Whether this phone has a wallet to pay fees. */
+  /** Whether this phone's wallet can pay fees, as of the last refresh. */
   readonly canSubmit: boolean;
+  /** Checks again whether it can. */
+  refresh(): Promise<void>;
   submit(payment: Payment): Promise<SubmitResult>;
   /** Does this transaction really contain this payment? */
   check(payment: Payment, txHash: string): Promise<'confirmed' | 'mismatch' | 'not-found' | 'unavailable'>;
@@ -51,6 +53,8 @@ export interface SentPayment {
 
 /** Limits how many unverified transaction hashes a hostile phone can make us keep. */
 const MAX_CLAIMS = 20;
+/** Limits how many of other people's payments wait here to be submitted. */
+const MAX_WAITING = 100;
 const RECEIPT_LIFETIME = 60 * 60;
 
 interface Tracked {
@@ -86,7 +90,7 @@ export class PaymentService {
       claims: new Set(),
     });
     // If this phone is a gateway, it does not need to wait for another one.
-    if (this.chain.canSubmit) this.toSubmit.set(id, payment);
+    this.toSubmit.set(id, payment);
     this.onChange();
     this.submitWaiting().catch(() => {}); // update() tries again
     return id;
@@ -124,6 +128,11 @@ export class PaymentService {
 
   /** Call every few seconds: retries submissions and checks, and expires old payments. */
   async update(): Promise<void> {
+    if (this.online) {
+      const before = this.chain.canSubmit;
+      await this.chain.refresh();
+      if (this.chain.canSubmit !== before) this.onChange();
+    }
     await Promise.all([this.submitWaiting(), this.checkClaims()]);
     this.expireOld();
   }
@@ -137,7 +146,10 @@ export class PaymentService {
     ) {
       return; // Valid, but for another token. Relay it without submitting it.
     }
-    if (!this.chain.canSubmit) return;
+    if (this.toSubmit.size >= MAX_WAITING) {
+      const oldest = [...this.toSubmit.keys()].find((id) => !this.tracked.has(id));
+      if (oldest) this.toSubmit.delete(oldest);
+    }
     this.toSubmit.set(message.id, payment);
     await this.submitWaiting();
   }
@@ -169,11 +181,11 @@ export class PaymentService {
     this.submitting = true;
     try {
       for (const [id, payment] of this.toSubmit) {
-        if (!this.online) break;
         if (payment.validBefore <= this.now()) {
           this.toSubmit.delete(id);
           continue;
         }
+        if (!this.online || !this.chain.canSubmit) continue;
         const outcome = await this.chain.submit(payment);
         if (outcome.result === 'unavailable') continue;
         this.toSubmit.delete(id);
